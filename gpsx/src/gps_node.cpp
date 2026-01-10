@@ -125,6 +125,16 @@ struct messageGSV
 void listGps(const std::shared_ptr<gpsx::srv::GetSatList::Request> request,std::shared_ptr<gpsx::srv::GetSatList::Response> response);
 std::vector <struct satellite> sat_monitor_;
 
+// Struktur für GSA-Nachricht
+struct messageGSA {
+  char mode; // 'M' oder 'A'
+  int fix_type; // 1, 2, 3
+  std::vector<int> prn_numbers; // PRN-Nummern der verwendeten Satelliten
+  double pdop;
+  double hdop;
+  double vdop;
+};
+
 class GPSPublisher : public rclcpp::Node
 {
   public:
@@ -142,6 +152,12 @@ class GPSPublisher : public rclcpp::Node
       vtg_.true_course=0.0;
       vtg_.ground_speed=0.0;
       vtg_.true_course_magnetic=0.0;
+      gsa_.mode = 'A';
+      gsa_.fix_type = 1;
+      gsa_.prn_numbers.clear();
+      gsa_.pdop = 0.0;
+      gsa_.hdop = 0.0;
+      gsa_.vdop = 0.0;
 
       // declare parameters
       this->declare_parameter<std::string>("comm_port", "/dev/ttyS0");
@@ -177,6 +193,7 @@ class GPSPublisher : public rclcpp::Node
     struct messageGGA gga_;
     struct messageVTG vtg_;
     struct messageGSV gsv_;
+    struct messageGSA gsa_;
     
     bool initialized_;
     bool newdata_;
@@ -426,6 +443,31 @@ int GPSPublisher::readMessage(void)
       }
       //RCLCPP_INFO(this->get_logger(),"UTCtime: "+ UTCtime +" fix:" + std::to_string(fix) + " satellites: " + std::to_string(satellites) + " dilution: " + std::to_string(dilution) + " separation: "+ std::to_string(separation));
       std::cout << "UTCtime: " << gga_.UTCtime << " fix:" << std::to_string(gga_.fix) << " satellites: " << std::to_string(gga_.satellites) << " dilution: " << std::to_string(gga_.dilution) << " separation: " << std::to_string(gga_.separation) << " latitude: " << std::to_string(gga_.latitude) << " longitude: " << std::to_string(gga_.longitude) << std::endl;
+    }
+    // GSA-Nachricht
+    else if(msgRead.compare(3,3,std::string("GSA"))==0)
+    {
+      // GSA: Satellitenkonfiguration und DOP-Werte
+      gsa_.prn_numbers.clear();
+      if(tokens.size() >= 17) {
+        // Modus (A/M)
+        if(!tokens[1].empty())
+          gsa_.mode = tokens[1][0];
+        // Fix type
+        gsa_.fix_type = safe_stod(tokens[2]);
+        // PRN-Nummern (3-14)
+        for(int i=3; i<=14; ++i) {
+          if(!tokens[i].empty() && tokens[i] != " ")
+            gsa_.prn_numbers.push_back(safe_stod(tokens[i]));
+        }
+        // DOP-Werte
+        gsa_.pdop = safe_stod(tokens[15]);
+        gsa_.hdop = safe_stod(tokens[16]);
+        gsa_.vdop = (tokens.size() > 17) ? safe_stod(tokens[17]) : 0.0;
+        std::cout << "GSA: Mode=" << gsa_.mode << " FixType=" << gsa_.fix_type << " PDOP=" << gsa_.pdop << " HDOP=" << gsa_.hdop << " VDOP=" << gsa_.vdop << " PRNs=";
+        for(auto prn : gsa_.prn_numbers) std::cout << prn << " ";
+        std::cout << std::endl;
+      }
     }
     // else if(strncmp(readBuffer,"$GPVTG",6)==0)
     else if(msgRead.compare(3,3,std::string("VTG"))==0)
